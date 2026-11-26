@@ -786,7 +786,7 @@ async function handleLoreInteraction(interaction, client) {
             let chapterIndex, pageIndex, descPageIndex;
 
             // Lógica de extração de IDs simplificada
-            if (['prev', 'next'].includes(action)) {
+            if (['prev', 'next', 'first', 'last'].includes(action)) {
                 messageId = parts[3];
                 chapterIndex = parseInt(parts[4] || '0', 10); // O índice do capítulo está em parts[4]
                 pageIndex = parseInt(parts[5] || '0', 10); // O índice da página está em parts[5]
@@ -828,6 +828,28 @@ async function handleLoreInteraction(interaction, client) {
             if (!lore) return interaction.reply({ content: '❌ Esta lore parece estar desatualizada ou corrompida.', flags: 64 });
 
             switch (action) {
+                case 'first':
+                    if (type === 'page') {
+                        pageIndex = 0;
+                        descPageIndex = 0;
+                    } else if (type === 'chapter') {
+                        chapterIndex = 0;
+                        pageIndex = 0;
+                        descPageIndex = 0;
+                    }
+                    break;
+                case 'last':
+                    if (type === 'page') {
+                        const totalPages = lore.chapters[chapterIndex]?.pages?.length || 1;
+                        pageIndex = Math.max(0, totalPages - 1);
+                        descPageIndex = 0;
+                    } else if (type === 'chapter') {
+                        const totalChaps = lore.chapters?.length || 1;
+                        chapterIndex = Math.max(0, totalChaps - 1);
+                        pageIndex = 0;
+                        descPageIndex = 0;
+                    }
+                    break;
                 case 'prev':
                     if (type === 'page' && pageIndex > 0) { pageIndex--; descPageIndex = 0; }
                     else if (type === 'chapter' && chapterIndex > 0) { chapterIndex--; pageIndex = 0; descPageIndex = 0; }
@@ -1036,8 +1058,10 @@ async function handleLoreInteraction(interaction, client) {
                 }
 
                 const row2 = new ActionRowBuilder().addComponents(
+                    new ButtonBuilder().setCustomId(`lore_first_chapter_${messageId}_${chapIdx}_${pIdx}_${descPIdx}`).setEmoji('⏮️').setStyle(ButtonStyle.Secondary).setDisabled(chapIdx === 0),
                     new ButtonBuilder().setCustomId(`lore_prev_chapter_${messageId}_${chapIdx}_${pIdx}_${descPIdx}`).setLabel('<< Cap. Anterior').setStyle(ButtonStyle.Secondary).setDisabled(chapIdx === 0),
-                    new ButtonBuilder().setCustomId(`lore_next_chapter_${messageId}_${chapIdx}_${pIdx}_${descPIdx}`).setLabel('Cap. Próximo >>').setStyle(ButtonStyle.Secondary).setDisabled(chapIdx >= totalChapters - 1)
+                    new ButtonBuilder().setCustomId(`lore_next_chapter_${messageId}_${chapIdx}_${pIdx}_${descPIdx}`).setLabel('Cap. Próximo >>').setStyle(ButtonStyle.Secondary).setDisabled(chapIdx >= totalChapters - 1),
+                    new ButtonBuilder().setCustomId(`lore_last_chapter_${messageId}_${chapIdx}_${pIdx}_${descPIdx}`).setEmoji('⏩').setStyle(ButtonStyle.Secondary).setDisabled(chapIdx >= totalChapters - 1)
                 );
 
                 if (interaction.user.id === loreDoc.createdBy) {
@@ -1048,8 +1072,10 @@ async function handleLoreInteraction(interaction, client) {
                 components.push(row2);
 
                 components.push(new ActionRowBuilder().addComponents(
+                    new ButtonBuilder().setCustomId(`lore_first_page_${messageId}_${chapIdx}_${pIdx}_${descPIdx}`).setEmoji('⏮️').setStyle(ButtonStyle.Primary).setDisabled(pIdx === 0),
                     new ButtonBuilder().setCustomId(`lore_prev_page_${messageId}_${chapIdx}_${pIdx}_${descPIdx}`).setLabel('◀️ Página').setStyle(ButtonStyle.Primary).setDisabled(pIdx === 0),
                     new ButtonBuilder().setCustomId(`lore_next_page_${messageId}_${chapIdx}_${pIdx}_${descPIdx}`).setLabel('Página ▶️').setStyle(ButtonStyle.Primary).setDisabled(pIdx >= totalPagesInChapter - 1),
+                    new ButtonBuilder().setCustomId(`lore_last_page_${messageId}_${chapIdx}_${pIdx}_${descPIdx}`).setEmoji('⏩').setStyle(ButtonStyle.Primary).setDisabled(pIdx >= totalPagesInChapter - 1),
                     new ButtonBuilder().setCustomId(`lore_chapters-list_${messageId}`).setLabel('Lista de Capítulos').setStyle(ButtonStyle.Secondary).setEmoji('📚')
                 ));
 
