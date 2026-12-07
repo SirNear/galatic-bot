@@ -2,25 +2,6 @@ const { Events, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, Moda
 const { iniciarContador, pararContador } = require('../api/contador.js');
 const fetch = global.fetch || require('node-fetch');
 const { registerUsage, sendLogIA } = require('../api/aiUsageManager.js');
-const {
-    SYSTEM_NAME: STATUS_V2_SYSTEM_NAME,
-    parseForceOrResistanceToKgf,
-    formatForceOrResistance,
-    parseSpeedToKmh,
-    formatSpeed,
-    parseMana,
-    formatMana,
-    parseManaAndCristaisField,
-    detectAttributesInUpgrade,
-    isStatusUpgrade,
-    garantirUpgradeCristaisNoFinal,
-    capturaSilenciosaStatus,
-    obterStatusPersonagemV2,
-    obterCapturaSilenciosa,
-    aplicarSomaStatusV2,
-    buildStatusV2Modal,
-    formatCharacterStatusV2Summary
-} = require('../api/statusEvolution.js');
 const FILA_CHANNEL_ID = '1502919510787887104';
 const ADM_CHANNEL_ID = '1502919601107763252';
 
@@ -1345,14 +1326,6 @@ async function listenerInteractionUpg(interaction, client) {
             return interaction.editReply({ content: `🔒 Em avaliação por <@${docDbUpgAtual.lockAdmod.userId}>` });
         }
 
-        // Garante que haja um upgrade para Cristais do Tempo ao final se o jogador não solicitou
-        const prevCount = docDbUpgAtual.upgrades.length;
-        garantirUpgradeCristaisNoFinal(docDbUpgAtual.upgrades);
-        if (docDbUpgAtual.upgrades.length > prevCount) {
-            docDbUpgAtual.markModified('upgrades');
-            await capturaSilenciosaStatus(client, docDbUpgAtual);
-        }
-
         docDbUpgAtual.lockAdmod = { userId: interaction.user.id, expiresAt: Date.now() + 1200000 };
         await docDbUpgAtual.save();
         cacheAdmNavigationState.set(interaction.user.id, { idUpgAtual, currentIndex: 0 });
@@ -1489,24 +1462,6 @@ async function listenerInteractionUpg(interaction, client) {
         return mosLorUpg(interaction, docNavUpg, pagina);
     }
 
-    if (interaction.isButton() && interaction.customId.startsWith('upgrade_adm_statusv2_')) {
-        const parts = interaction.customId.split('_');
-        const idDocDbUpg = parts[3];
-        const upgIndex = parseInt(parts[4] || '0', 10);
-
-        const isDevOwner = (client.owners && client.owners.includes(interaction.user.id)) || interaction.user.id === '540725346241216534';
-        if (!isDevOwner) {
-            return interaction.reply({ content: '❌ Apenas o Dono/Desenvolvedor pode utilizar o menu do Sistema Paralelo (Status V2).', flags: 64 });
-        }
-
-        const docDb = await client.database.UpgradeModel.findById(idDocDbUpg);
-        if (!docDb) return interaction.reply({ content: '❌ Upgrade não encontrado.', flags: 64 });
-
-        const captureDoc = await obterCapturaSilenciosa(client, docDb._id, upgIndex);
-        const modalStatusV2 = buildStatusV2Modal(docDb, upgIndex, 'currentUpgd', captureDoc);
-        return interaction.showModal(modalStatusV2);
-    }
-
     if (interaction.isButton() && (interaction.customId.startsWith('upgrade_adm_navegar_accept_') || interaction.customId.startsWith('upgrade_adm_navegar_reject_'))) {
         const parts = interaction.customId.split('_');
         const acao = parts[3]; // accept ou reject
@@ -1514,21 +1469,6 @@ async function listenerInteractionUpg(interaction, client) {
         const idDocDbUpg = parts[5]; // O ID do documento
 
         if (acao === 'accept') {
-            const isDevOwner = (client.owners && client.owners.includes(interaction.user.id)) || interaction.user.id === '540725346241216534';
-            const cacheAdmNav = cacheAdmNavigationState.get(interaction.user.id);
-            const currentUpgIdx = cacheAdmNav ? cacheAdmNav.currentIndex : 0;
-
-            // Se o avaliador for o Dono/Dev e o upgrade atual for de Status, abre o menu exclusivo do Sistema Paralelo (Status V2)
-            if (isDevOwner && escopo === 'currentUpgd') {
-                const docDb = await client.database.UpgradeModel.findById(idDocDbUpg).catch(() => null);
-                const upgTarget = docDb?.upgrades?.[currentUpgIdx];
-                const captureDoc = docDb ? await obterCapturaSilenciosa(client, docDb._id, currentUpgIdx) : null;
-                if (docDb && upgTarget && (isStatusUpgrade(upgTarget) || captureDoc)) {
-                    const modalStatusV2 = buildStatusV2Modal(docDb, currentUpgIdx, escopo, captureDoc);
-                    return interaction.showModal(modalStatusV2);
-                }
-            }
-
             if (escopo === 'allUpgd') {
                 const rowConfirm = new ActionRowBuilder().addComponents(
                     new ButtonBuilder().setCustomId(`upgrade_adm_confirmAll_${idDocDbUpg}`).setLabel('Tenho certeza, continuar').setStyle(ButtonStyle.Success)
@@ -1569,92 +1509,6 @@ async function listenerInteractionUpg(interaction, client) {
         return interaction.showModal(modRejUpg);
     }
 
-    if (interaction.isModalSubmit() && interaction.customId.startsWith('upgrade_adm_modal_statusv2_')) {
-        await interaction.deferUpdate();
-        const parts = interaction.customId.split('_');
-        const escopo = parts[4] || 'currentUpgd';
-        const idAccUpg = parts[5];
-        const upgIndex = parseInt(parts[6] || '0', 10);
-
-        const docDbAccUpg = await client.database.UpgradeModel.findById(idAccUpg);
-        if (!docDbAccUpg) return interaction.editReply({ content: '❌ Upgrade não encontrado.', embeds: [], components: [] });
-
-        const targetUpg = docDbAccUpg.upgrades[upgIndex] || docDbAccUpg.upgrades[0];
-        const attrs = detectAttributesInUpgrade(targetUpg);
-        const isCrystalOnly = (attrs.includes('cristais') && attrs.length === 1) || Boolean(targetUpg?.autoGeneratedCrystal);
-
-        const forcaRaw = interaction.fields.getTextInputValue('statusv2_forca');
-        const resistenciaRaw = interaction.fields.getTextInputValue('statusv2_resistencia');
-        const velocidadeRaw = interaction.fields.getTextInputValue('statusv2_velocidade');
-        let manaCristaisRaw = '0 | 0';
-        try {
-            manaCristaisRaw = interaction.fields.getTextInputValue('statusv2_mana_cristais');
-        } catch (_) {
-            try { manaCristaisRaw = interaction.fields.getTextInputValue('statusv2_mana'); } catch (__) {}
-        }
-        const feedbackUpg = interaction.fields.getTextInputValue('upgrade_adm_modal_accept_input_motif') || 'Aprovado';
-
-        const addedForcaKgf = parseForceOrResistanceToKgf(forcaRaw);
-        const addedResistenciaKgf = parseForceOrResistanceToKgf(resistenciaRaw);
-        const addedVelocidadeKmh = parseSpeedToKmh(velocidadeRaw);
-        const { mana: addedMana, cristais: addedCristais } = parseManaAndCristaisField(manaCristaisRaw, isCrystalOnly);
-
-        // Soma os valores de status e Cristais no Sistema Paralelo (CharacterStatusV2) e checa evolução de Estrela
-        const { charDoc: updatedCharStatus, evoResult } = await aplicarSomaStatusV2(client, {
-            userId: docDbAccUpg.userId,
-            personagem: docDbAccUpg.personagem,
-            upgradeId: docDbAccUpg._id,
-            upgradeIndex: upgIndex,
-            nomeUpgrade: targetUpg?.nome || 'Upgrade de Status',
-            addedForcaKgf,
-            addedResistenciaKgf,
-            addedVelocidadeKmh,
-            addedMana,
-            addedCristais,
-            avaliadoPor: interaction.user.id,
-            feedbackPublico: feedbackUpg,
-            dispararCheckEvolucao: true
-        });
-
-        let statusV2Resumo = `🧬 **[${STATUS_V2_SYSTEM_NAME}] Status acumulado atualizado para ${updatedCharStatus.personagem}:**\n` +
-            `• 💪 Força: \`${formatForceOrResistance(updatedCharStatus.forcaKgf)}\` (${addedForcaKgf ? `+${formatForceOrResistance(addedForcaKgf)}` : '+0'})\n` +
-            `• 🛡️ Resistência: \`${formatForceOrResistance(updatedCharStatus.resistenciaKgf)}\` (${addedResistenciaKgf ? `+${formatForceOrResistance(addedResistenciaKgf)}` : '+0'})\n` +
-            `• ⚡ Velocidade: \`${formatSpeed(updatedCharStatus.velocidadeKmh)}\` (${addedVelocidadeKmh ? `+${formatSpeed(addedVelocidadeKmh)}` : '+0'})\n` +
-            `• 💧 Mana: \`${formatMana(updatedCharStatus.mana)}\` (${addedMana ? `+${formatMana(addedMana)}` : '+0'})\n` +
-            `• 💎 Cristais do Tempo: \`${updatedCharStatus.cristais} Cristais\` (${addedCristais ? `+${addedCristais} 💎` : '+0'})`;
-
-        if (evoResult?.sent) {
-            statusV2Resumo += `\n\n🌟 **Evolução de Estrela detectada!** Uma proposta interativa de evolução foi enviada no PV (${evoResult.testMode ? 'Seu PV em Modo de Teste' : 'PV do Jogador'}).`;
-        }
-
-        if (escopo === 'allUpgd' || docDbAccUpg.upgrades.length === 1) {
-            docDbAccUpg.status = 'aprovado';
-            docDbAccUpg.upgrades.forEach(u => { u.status = 'aprovado'; u.motivo = feedbackUpg; });
-            docDbAccUpg.AdmodAvaliou = interaction.user.id;
-            await docDbAccUpg.save();
-            await atualStatusUpg(interaction, client, docDbAccUpg, `Aprovado: ${feedbackUpg}`);
-            return interaction.editReply({ content: `✅ Avaliação concluída!\n\n${statusV2Resumo}`, embeds: [], components: [] });
-        }
-
-        docDbAccUpg.upgrades[upgIndex].status = 'aprovado';
-        docDbAccUpg.upgrades[upgIndex].motivo = feedbackUpg;
-        await docDbAccUpg.save();
-
-        const allEvaluated = docDbAccUpg.upgrades.every(u => u.status !== 'pendente');
-        if (allEvaluated) {
-            docDbAccUpg.status = 'avaliado';
-            docDbAccUpg.AdmodAvaliou = interaction.user.id;
-            await docDbAccUpg.save();
-            const aprovados = docDbAccUpg.upgrades.filter(u => u.status === 'aprovado').length;
-            const recusados = docDbAccUpg.upgrades.filter(u => u.status === 'recusado').length;
-            await atualStatusUpg(interaction, client, docDbAccUpg, `${aprovados} Aprovado(s), ${recusados} Recusado(s)`);
-            return interaction.editReply({ content: `✅ Avaliação concluída!\n\n${statusV2Resumo}`, embeds: [], components: [] });
-        } else {
-            await interaction.followUp({ content: statusV2Resumo, flags: 64 }).catch(() => {});
-            return navAdmUpg(interaction, client, docDbAccUpg, true);
-        }
-    }
-
     if (interaction.isModalSubmit() && interaction.customId.startsWith('upgrade_adm_modal_accept_')) {
         await interaction.deferUpdate();
         const parts = interaction.customId.split('_');
@@ -1673,12 +1527,6 @@ async function listenerInteractionUpg(interaction, client) {
             docDbAccUpg.upgrades.forEach(u => { u.status = 'aprovado'; u.motivo = feedbackUpg; });
             docDbAccUpg.AdmodAvaliou = interaction.user.id;
             await docDbAccUpg.save();
-            if (client.database.SilentStatusCapture) {
-                await client.database.SilentStatusCapture.updateMany(
-                    { upgradeId: String(docDbAccUpg._id), status: 'capturado_silenciosamente' },
-                    { $set: { motivoAvaliadorComum: feedbackUpg, status: 'avaliado_admod_comum' } }
-                ).catch(() => {});
-            }
             await atualStatusUpg(interaction, client, docDbAccUpg, `Aprovado: ${feedbackUpg}`);
             return interaction.editReply({ content: '✅ Avaliação concluída!', embeds: [], components: [] });
         }
@@ -1687,13 +1535,6 @@ async function listenerInteractionUpg(interaction, client) {
         docDbAccUpg.upgrades[upgIndex].status = 'aprovado';
         docDbAccUpg.upgrades[upgIndex].motivo = feedbackUpg;
         await docDbAccUpg.save();
-
-        if (client.database.SilentStatusCapture) {
-            await client.database.SilentStatusCapture.findOneAndUpdate(
-                { upgradeId: String(docDbAccUpg._id), upgradeIndex: upgIndex, status: 'capturado_silenciosamente' },
-                { $set: { motivoAvaliadorComum: feedbackUpg, status: 'avaliado_admod_comum' } }
-            ).catch(() => {});
-        }
 
         const allEvaluated = docDbAccUpg.upgrades.every(u => u.status !== 'pendente');
         if (allEvaluated) {
@@ -2184,9 +2025,7 @@ async function mosModUpg(interaction, qntdAtual, qntdTotal, prefill = null) {
 
 async function envioUpg(interaction, client, listaUpg) {
     if (!interaction.deferred && !interaction.replied) await interaction.deferReply({ flags: 64 });
-    
-    // Se não foi detectado pedido de Cristais do Tempo pelo usuário, adiciona ao final um upgrade para Cristais
-    garantirUpgradeCristaisNoFinal(listaUpg.upgrades);
+
     listaUpg.upgAmount = listaUpg.upgrades.length;
 
     const loreChu = divText(listaUpg.loreText);
@@ -2232,9 +2071,6 @@ async function envioUpg(interaction, client, listaUpg) {
     }
 
     await upgDoc.save();
-
-    // === SISTEMA PARALELO (StatusEvolutionV2 / Projeto Genesis): Captura Silenciosa ===
-    await capturaSilenciosaStatus(client, upgDoc);
 
     const logChaId = '1409063037905670154';
     if (logChaId) {
@@ -2292,9 +2128,6 @@ async function navAdmUpg(interaction, client, upgDocDb, updated = false) {
         return interaction.reply(payload);
     }
 
-    const isDevOwner = (client.owners && client.owners.includes(interaction.user.id)) || interaction.user.id === '540725346241216534';
-    const isCurrentStatusUpg = isStatusUpgrade(upgAtual);
-
     const subPage = AdmAtual.subPage || 0;
     const pages = buildUpgradePages(upgAtual, 1000);
     const safeSubPage = Math.min(Math.max(0, subPage), pages.length - 1);
@@ -2313,19 +2146,6 @@ async function navAdmUpg(interaction, client, upgDocDb, updated = false) {
             { name: `Justificativa${currentPage.resumoPart}`, value: String(currentPage.resumo || 'Sem resumo').substring(0, 1024) }
         )
         .setFooter({ text: `Jogador <@${upgDocDb.userId}>` });
-
-    // Se o avaliador for o Dono/Dev, exibe o painel do Sistema Paralelo (StatusEvolutionV2)
-    if (isDevOwner) {
-        const captureDoc = await obterCapturaSilenciosa(client, upgDocDb._id, AdmAtual.currentIndex);
-        const charStatus = await obterStatusPersonagemV2(client, upgDocDb.userId, upgDocDb.personagem);
-        if (isCurrentStatusUpg || captureDoc || charStatus) {
-            embedUpgAtual.addFields({
-                name: `🧬 [${STATUS_V2_SYSTEM_NAME}]`,
-                value: formatCharacterStatusV2Summary(charStatus, captureDoc, upgAtual).substring(0, 1024),
-                inline: false
-            });
-        }
-    }
 
     const row1 = new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId(`upgrade_adm_navegar_previousUpgd_${upgDocDb._id}`).setEmoji('🔙').setStyle(ButtonStyle.Secondary).setDisabled(AdmAtual.currentIndex === 0),
@@ -2365,16 +2185,6 @@ async function navAdmUpg(interaction, client, upgDocDb, updated = false) {
         admRows.push(rowSubPage);
     }
     admRows.push(row2);
-    if (isDevOwner) {
-        const rowDev = new ActionRowBuilder().addComponents(
-            new ButtonBuilder()
-                .setCustomId(`upgrade_adm_statusv2_${upgDocDb._id}_${AdmAtual.currentIndex}`)
-                .setLabel('Inserir Valores Status V2 (Genesis)')
-                .setEmoji('🧬')
-                .setStyle(isCurrentStatusUpg ? ButtonStyle.Success : ButtonStyle.Secondary)
-        );
-        admRows.push(rowDev);
-    }
 
     const embedLegenda = new EmbedBuilder()
         .setColor('Grey')
@@ -2389,8 +2199,7 @@ async function navAdmUpg(interaction, client, upgDocDb, updated = false) {
             `☑️ **Aprovar Atual** - Aprova apenas o upgrade selecionado na tela.\n` +
             `✅ **Aprovar Todos** - Aprova toda a solicitação de uma vez.\n` +
             `🚫 **Recusar Atual** - Recusa apenas o upgrade selecionado.\n` +
-            `🗑️ **Recusar Todos** - Recusa toda a solicitação de uma vez.` +
-            (isDevOwner ? `\n🧬 **Status V2 (Genesis)** - Menu exclusivo p/ registrar Força (kgf/Tf), Resistência (kgf/Tf), Velocidade (km/h) e Mana.` : '')
+            `🗑️ **Recusar Todos** - Recusa toda a solicitação de uma vez.`
         );
 
     const botoesEmbedAdm = { embeds: [embedUpgAtual, embedLegenda], components: admRows, flags: 64 };

@@ -1058,7 +1058,7 @@ async function handleLoreInteraction(interaction, client) {
                 }
 
                 const row2 = new ActionRowBuilder().addComponents(
-                    new ButtonBuilder().setCustomId(`lore_first_chapter_${messageId}_${chapIdx}_${pIdx}_${descPIdx}`).setEmoji('⏮️').setStyle(ButtonStyle.Secondary).setDisabled(chapIdx === 0),
+                    new ButtonBuilder().setCustomId(`lore_first_chapter_${messageId}_${chapIdx}_${pIdx}_${descPIdx}`).setEmoji(' ').setStyle(ButtonStyle.Secondary).setDisabled(chapIdx === 0),
                     new ButtonBuilder().setCustomId(`lore_prev_chapter_${messageId}_${chapIdx}_${pIdx}_${descPIdx}`).setLabel('<< Cap. Anterior').setStyle(ButtonStyle.Secondary).setDisabled(chapIdx === 0),
                     new ButtonBuilder().setCustomId(`lore_next_chapter_${messageId}_${chapIdx}_${pIdx}_${descPIdx}`).setLabel('Cap. Próximo >>').setStyle(ButtonStyle.Secondary).setDisabled(chapIdx >= totalChapters - 1),
                     new ButtonBuilder().setCustomId(`lore_last_chapter_${messageId}_${chapIdx}_${pIdx}_${descPIdx}`).setEmoji('⏩').setStyle(ButtonStyle.Secondary).setDisabled(chapIdx >= totalChapters - 1)
@@ -1187,7 +1187,7 @@ async function handleLoreInteraction(interaction, client) {
                     return interaction.followUp({ content: '❌ Nenhum arquivo `.txt` ou `.pdf` válido foi encontrado na mensagem.', flags: 64 });
                 }
 
-                await interaction.editReply({ content: `📥 Arquivo **${docAttachment.name}** recebido! Extraindo texto e processando o capítulo **"${newChapterName}"**...` }).catch(() => {});
+                await interaction.editReply({ content: `📥 Arquivo **${docAttachment.name}** recebido! Extraindo texto e processando o capítulo **"${newChapterName}"**...` }).catch(() => { });
 
                 const parsed = await extractTextFromAttachment(docAttachment);
                 const rawText = parsed.text;
@@ -1311,9 +1311,9 @@ async function handleLoreInteraction(interaction, client) {
                     if (loreMessage && loreMessage.embeds[0] && loreDB.synopsis) {
                         const updatedEmbed = EmbedBuilder.from(loreMessage.embeds[0])
                             .setFooter({ text: `📚 ${loreDB.chapters.length} capítulo(s) • Clique em "📖 Ler Lore" para iniciar a leitura` });
-                        await loreMessage.edit({ embeds: [updatedEmbed] }).catch(() => {});
+                        await loreMessage.edit({ embeds: [updatedEmbed] }).catch(() => { });
                     }
-                } catch (_) {}
+                } catch (_) { }
 
                 // Salva backup do capítulo no canal de backup
                 if (bacCha) {
@@ -1323,7 +1323,7 @@ async function handleLoreInteraction(interaction, client) {
                         author: interaction.user,
                         channel: interaction.channel,
                         content: contApe,
-                        attachments: { size: 0, forEach: () => {}, find: () => null }
+                        attachments: { size: 0, forEach: () => { }, find: () => null }
                     };
                     const { txtBuffer } = await messagesToTxt([mockMsg], `lore-${loreDB.title}-${newChapterName}.txt`, `Backup para ${loreDB.title}`).catch(() => ({ txtBuffer: Buffer.from(contApe, 'utf-8') }));
                     const anexos = [new AttachmentBuilder(txtBuffer, { name: `capitulo_${newChapterName}.txt` })];
@@ -1333,13 +1333,13 @@ async function handleLoreInteraction(interaction, client) {
                     }).catch(() => null);
                 }
 
-                await msg.delete().catch(() => {});
+                await msg.delete().catch(() => { });
                 await interaction.editReply({
                     content: `✅ O capítulo **"${newChapterName}"** (${novasPagObj.length} página(s)) foi importado com sucesso a partir do arquivo \`${parsed.fileName}\` (${parsed.fileType.toUpperCase()})!`
-                }).catch(() => {});
+                }).catch(() => { });
             } catch (error) {
                 console.error("Erro ao processar arquivo de capítulo de lore:", error);
-                await interaction.followUp({ content: `❌ Ocorreu um erro ao processar o arquivo: ${error.message}`, flags: 64 }).catch(() => {});
+                await interaction.followUp({ content: `❌ Ocorreu um erro ao processar o arquivo: ${error.message}`, flags: 64 }).catch(() => { });
             }
         };
 
@@ -1467,9 +1467,9 @@ async function handleLoreInteraction(interaction, client) {
                             if (loreMessage && loreMessage.embeds[0] && loreDB.synopsis) {
                                 const updatedEmbed = EmbedBuilder.from(loreMessage.embeds[0])
                                     .setFooter({ text: `📚 ${loreDB.chapters.length} capítulo(s) • Clique em "📖 Ler Lore" para iniciar a leitura` });
-                                await loreMessage.edit({ embeds: [updatedEmbed] }).catch(() => {});
+                                await loreMessage.edit({ embeds: [updatedEmbed] }).catch(() => { });
                             }
-                        } catch (_) {}
+                        } catch (_) { }
 
                         await interaction.editReply({ content: '✅ Novo capítulo adicionado com sucesso! Iniciando backup e limpeza...' });
 

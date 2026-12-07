@@ -42,7 +42,6 @@ const PROTECTED_COMPONENT_PREFIXES = [
     'cron_',
     'db_',
     'ai_log_',
-    'genesis_',
     'botmsg_del_'
 ];
 
