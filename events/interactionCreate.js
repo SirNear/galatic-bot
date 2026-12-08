@@ -93,6 +93,9 @@ module.exports = class {
                 } else if (customId.startsWith('botmsg_del_')) {
                     const { handleBotMessageDeleteInteraction } = require('../api/botMessageDeletion.js');
                     await handleBotMessageDeleteInteraction(interaction, this.client);
+                } else if (customId.startsWith('migracao_')) {
+                    const { handleMigracaoInteraction } = require('../api/cron/lembreteMigracao.js');
+                    await handleMigracaoInteraction(interaction, this.client);
                 }
             }
             
