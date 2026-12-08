@@ -1058,7 +1058,7 @@ async function handleLoreInteraction(interaction, client) {
                 }
 
                 const row2 = new ActionRowBuilder().addComponents(
-                    new ButtonBuilder().setCustomId(`lore_first_chapter_${messageId}_${chapIdx}_${pIdx}_${descPIdx}`).setEmoji(' ').setStyle(ButtonStyle.Secondary).setDisabled(chapIdx === 0),
+                    new ButtonBuilder().setCustomId(`lore_first_chapter_${messageId}_${chapIdx}_${pIdx}_${descPIdx}`).setEmoji('⏮️').setStyle(ButtonStyle.Secondary).setDisabled(chapIdx === 0),
                     new ButtonBuilder().setCustomId(`lore_prev_chapter_${messageId}_${chapIdx}_${pIdx}_${descPIdx}`).setLabel('<< Cap. Anterior').setStyle(ButtonStyle.Secondary).setDisabled(chapIdx === 0),
                     new ButtonBuilder().setCustomId(`lore_next_chapter_${messageId}_${chapIdx}_${pIdx}_${descPIdx}`).setLabel('Cap. Próximo >>').setStyle(ButtonStyle.Secondary).setDisabled(chapIdx >= totalChapters - 1),
                     new ButtonBuilder().setCustomId(`lore_last_chapter_${messageId}_${chapIdx}_${pIdx}_${descPIdx}`).setEmoji('⏩').setStyle(ButtonStyle.Secondary).setDisabled(chapIdx >= totalChapters - 1)
