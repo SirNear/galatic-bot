@@ -685,7 +685,7 @@ module.exports = class lore extends Command {
           const titleInput = new TextInputBuilder().setCustomId('lore_title').setLabel("Título da Lore").setStyle(TextInputStyle.Short).setValue("Lore de Teste Dev").setRequired(true);
           const chapterInput = new TextInputBuilder().setCustomId('lore_chapter').setLabel("Nome/Número do Capítulo").setStyle(TextInputStyle.Short).setValue("Capítulo 1").setRequired(true);
           const synopsisInput = new TextInputBuilder().setCustomId('lore_synopsis').setLabel("Descritor / Sinopse (Página Inicial)").setStyle(TextInputStyle.Paragraph).setPlaceholder("Escreva um resumo ou apresentação para a mensagem eterna da lore...").setRequired(false);
-          const coverInput = new TextInputBuilder().setCustomId('lore_cover_image').setLabel("URL da Imagem de Capa (Opcional)").setStyle(TextInputStyle.Short).setPlaceholder("https://exemplo.com/capa.png").setRequired(false);
+          const coverInput = new TextInputBuilder().setCustomId('lore_cover_image').setLabel("Imagem de Capa (URL ou deixe vazio)").setStyle(TextInputStyle.Short).setPlaceholder("Cole uma URL https://... ou deixe em branco para enviar a imagem no chat").setRequired(false);
 
           modal.addComponents(
             new ActionRowBuilder().addComponents(titleInput),
@@ -926,9 +926,9 @@ module.exports = class lore extends Command {
 
                   const coverInput = new TextInputBuilder()
                     .setCustomId('lore_cover_image')
-                    .setLabel("URL da Imagem de Capa (Opcional)")
+                    .setLabel("Imagem de Capa (URL ou deixe vazio)")
                     .setStyle(TextInputStyle.Short)
-                    .setPlaceholder('https://exemplo.com/capa.png')
+                    .setPlaceholder('Cole uma URL https://... ou deixe em branco para enviar a imagem no chat')
                     .setRequired(false);
 
                   modal.addComponents(
