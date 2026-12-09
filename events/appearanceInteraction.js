@@ -6,9 +6,39 @@ const {
     ActionRowBuilder,
     ButtonBuilder,
     ButtonStyle,
+    LabelBuilder,
+    StringSelectMenuBuilder,
+    StringSelectMenuOptionBuilder,
 } = require('discord.js');
 const { google } = require("googleapis");
 const { logOperacao } = require("../api/APARENCIA/logAparencia.js");
+
+const CATEGORIAS_VERSO = [
+    { label: 'Poder', description: 'Para quem quer extrair a mecânica mágica/física.', value: '[Poder]' },
+    { label: 'Lore', description: 'Mitologia, deuses, geopolítica.', value: '[Lore]' },
+    { label: 'Biologia', description: 'Bestiário, ecossistemas, raças.', value: '[Biologia]' },
+    { label: 'Itens', description: 'Armas, tecnologia, mechas.', value: '[Itens]' },
+    { label: 'Aparências', description: 'Somente aparências do verso.', value: '[Aparências]' },
+    { label: 'Domínio Total', description: 'Registro completo do Universo (ativa trava de tokens).', value: '[Domínio Total]' },
+];
+
+const CATEGORIAS_VALIDAS = new Set(CATEGORIAS_VERSO.map(c => c.value));
+
+function parseVersoUso(usoRaw) {
+    const uso = String(usoRaw || '').trim();
+    if (!uso || uso.toLowerCase().includes('[domínio total] - antigo')) {
+        return { categoriaAtual: null, especificacaoAtual: '' };
+    }
+    const match = uso.match(/^(\[[^\]]+\])\s*-\s*(.*)$/);
+    if (match && CATEGORIAS_VALIDAS.has(match[1])) {
+        const esp = match[2]?.trim() || '';
+        return {
+            categoriaAtual: match[1],
+            especificacaoAtual: esp.toLowerCase() === 'undefined' ? '' : esp,
+        };
+    }
+    return { categoriaAtual: null, especificacaoAtual: uso };
+}
 
 async function handleAppearanceInteraction(interaction, client) {
     const auth = new google.auth.GoogleAuth({
@@ -51,6 +81,72 @@ async function handleAppearanceInteraction(interaction, client) {
             }
         }
 
+        if (interaction.customId.startsWith('edit_verso_')) {
+            const rowIndex = parseInt(interaction.customId.split('_')[2], 10);
+            if (isNaN(rowIndex)) {
+                return interaction.reply({ content: '❌ Ocorreu um erro ao processar esta ação (ID de linha inválido).', flags: 64 });
+            }
+
+            const res = await sheets.spreadsheets.values.get({ spreadsheetId, range: `UNIVERSO!A${rowIndex}:C${rowIndex}` });
+            const rowData = res.data.values?.[0];
+            if (!rowData || !rowData[0]) {
+                return interaction.reply({ content: '❌ Não foi possível encontrar os dados deste verso. Pode ter sido movido ou excluído.', flags: 64 });
+            }
+
+            const [universo, uso] = rowData;
+            const { categoriaAtual, especificacaoAtual } = parseVersoUso(uso);
+
+            const modal = new ModalBuilder()
+                .setCustomId(`modal_edit_verso_${rowIndex}`)
+                .setTitle('Editar Verso');
+
+            const nomeInput = new TextInputBuilder()
+                .setCustomId('edit_verso_nome')
+                .setStyle(TextInputStyle.Short)
+                .setValue(String(universo || '').substring(0, 100))
+                .setRequired(true);
+
+            const selectCategoria = new StringSelectMenuBuilder()
+                .setCustomId('edit_verso_categoria')
+                .setPlaceholder('Selecione a categoria modular')
+                .addOptions(
+                    CATEGORIAS_VERSO.map(cat => {
+                        const opt = new StringSelectMenuOptionBuilder()
+                            .setLabel(cat.label)
+                            .setDescription(cat.description)
+                            .setValue(cat.value);
+                        if (categoriaAtual && cat.value === categoriaAtual) {
+                            opt.setDefault(true);
+                        }
+                        return opt;
+                    })
+                );
+
+            const especificacaoInput = new TextInputBuilder()
+                .setCustomId('edit_verso_especificacao')
+                .setStyle(TextInputStyle.Paragraph)
+                .setPlaceholder('Descreva exatamente o que vai reter (Ex: Dobra de Fogo, Apenas aparências...)')
+                .setRequired(true)
+                .setMaxLength(300);
+            if (especificacaoAtual) {
+                especificacaoInput.setValue(especificacaoAtual.substring(0, 300));
+            }
+
+            modal.addLabelComponents(
+                new LabelBuilder()
+                    .setLabel('Nome do Verso / Universo')
+                    .setTextInputComponent(nomeInput),
+                new LabelBuilder()
+                    .setLabel('Categoria Modular')
+                    .setStringSelectMenuComponent(selectCategoria),
+                new LabelBuilder()
+                    .setLabel('Especificação do Uso')
+                    .setTextInputComponent(especificacaoInput)
+            );
+
+            return interaction.showModal(modal);
+        }
+
         if (interaction.customId.startsWith('delete_verso_')) {
             const rowIndex = parseInt(interaction.customId.split('_')[2], 10);
             if (isNaN(rowIndex)) {
@@ -81,7 +177,8 @@ async function handleAppearanceInteraction(interaction, client) {
             const rowData = res.data.values?.[0];
 
             await sheets.spreadsheets.values.clear({ spreadsheetId, range: `UNIVERSO!A${rowIndex}:C${rowIndex}` });
-            const userDb = await client.database.userData.findOne({ uid: interaction.user.id, uServer: interaction.guild.id });
+            let userDb = await client.database.userData.findOne({ uid: interaction.user.id, uServer: interaction.guild?.id });
+            if (!userDb) userDb = await client.database.userData.findOne({ uid: interaction.user.id });
 
             if (userDb) {
                 userDb.tokenAp = (userDb.tokenAp || 0) + 1;
@@ -125,12 +222,16 @@ async function handleAppearanceInteraction(interaction, client) {
             const rowData = res.data.values?.[0];
 
             await sheets.spreadsheets.values.clear({ spreadsheetId, range: `INDIVIDUAIS!A${rowIndex}:D${rowIndex}` });
-            const userDb = await client.database.userData.findOne({ uid: interaction.user.id, uServer: interaction.guild.id });
+            let userDb = await client.database.userData.findOne({ uid: interaction.user.id, uServer: interaction.guild?.id });
+            if (!userDb) userDb = await client.database.userData.findOne({ uid: interaction.user.id });
 
-            userDb.tokenAp += 1;
-            await userDb.save();
+            if (userDb) {
+                userDb.tokenAp = (userDb.tokenAp || 0) + 1;
+                await userDb.save();
+            }
             
-            await interaction.editReply({ content: `✅ Aparência liberada com sucesso! Você tem agora ${userDb.tokenAp} token(s) de aparência para registrar novas.`, components: [] });
+            const saldoAtual = userDb ? userDb.tokenAp : '—';
+            await interaction.editReply({ content: `✅ Aparência liberada com sucesso! Você tem agora ${saldoAtual} token(s) de aparência para registrar novas.`, components: [] });
 
             // Log de Deleção
             if (rowData) {
@@ -193,6 +294,57 @@ async function handleAppearanceInteraction(interaction, client) {
             });
 
             await interaction.editReply({ content: '✅ Os dados da aparência foram atualizados com sucesso!' });
+        }
+
+        if (interaction.customId.startsWith('modal_edit_verso_')) {
+            const rowIndex = parseInt(interaction.customId.split('_')[3], 10);
+            const novoNome = (interaction.fields.getTextInputValue('edit_verso_nome') || '').trim();
+            const especificacao = (interaction.fields.getTextInputValue('edit_verso_especificacao') || '').trim();
+
+            let categoria = null;
+            try {
+                const vals = interaction.fields.getStringSelectValues('edit_verso_categoria');
+                categoria = vals?.[0] || null;
+            } catch (_) {
+                const field = interaction.fields?.fields?.get('edit_verso_categoria');
+                categoria = field?.values?.[0] || field?.value || null;
+            }
+
+            await interaction.deferReply({ flags: 64 });
+
+            if (!novoNome || !especificacao || !categoria || !CATEGORIAS_VALIDAS.has(categoria)) {
+                return interaction.editReply({ content: '❌ Preencha o nome do verso, escolha uma categoria válida e informe a especificação do uso.' });
+            }
+
+            const resAntigo = await sheets.spreadsheets.values.get({ spreadsheetId, range: `UNIVERSO!A${rowIndex}:C${rowIndex}` });
+            const [antigoNome, antigoUso, jogador] = resAntigo.data.values?.[0] || ['', '', ''];
+            if (!antigoNome) {
+                return interaction.editReply({ content: '❌ Este verso não foi encontrado na planilha (pode ter sido movido ou excluído).' });
+            }
+
+            const novoUso = `${categoria} - ${especificacao}`;
+
+            await sheets.spreadsheets.values.update({
+                spreadsheetId,
+                range: `UNIVERSO!A${rowIndex}:C${rowIndex}`,
+                valueInputOption: "USER_ENTERED",
+                resource: {
+                    values: [[novoNome, novoUso, jogador]],
+                },
+            });
+
+            await logOperacao(client, interaction.user, 'Editar', 'Verso', {
+                nome: novoNome,
+                uso: novoUso,
+                antigo: {
+                    nome: antigoNome,
+                    uso: antigoUso || '—'
+                }
+            });
+
+            await interaction.editReply({
+                content: `✅ Verso atualizado com sucesso!\n• **Universo:** ${novoNome}\n• **Novo Escopo/Uso:** \`${novoUso}\``
+            });
         }
     }
 }

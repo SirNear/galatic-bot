@@ -226,11 +226,42 @@ module.exports = class aparencia extends Command {
     await this.processarBusca(termo, message || interaction, msgNavegacao, botLogChannel);
   }
 
+  async getUserIdentifiers(targetUser, targetMember = null) {
+    const userDbs = await this.client.database.userData
+      .find({ uid: targetUser.id })
+      .lean()
+      .catch(() => []);
+
+    const identifiers = new Set(
+      [
+        ...userDbs.map(d => normalizeText(d?.jogador)),
+        normalizeText(targetUser.username),
+        normalizeText(targetUser.globalName),
+        normalizeText(targetMember?.nickname),
+        normalizeText(targetMember?.displayName),
+        normalizeText(targetUser.id),
+      ].filter(Boolean)
+    );
+    return identifiers;
+  }
+
+  isPlayerOwner(jogadorPlanilhaRaw, identifiers) {
+    if (!jogadorPlanilhaRaw || !identifiers || identifiers.size === 0) return false;
+    const fullNorm = normalizeText(jogadorPlanilhaRaw);
+    if (identifiers.has(fullNorm)) return true;
+
+    const parts = String(jogadorPlanilhaRaw)
+      .split(/[,/&|]+/)
+      .map(p => normalizeText(p))
+      .filter(Boolean);
+
+    return parts.some(p => identifiers.has(p));
+  }
+
   async processarBuscaUsuario(targetUser, contextMsgOrInt, msgNavegacao, botLogChannel, filtroInicial = '') {
     const author = contextMsgOrInt.author || contextMsgOrInt.user;
     const member = contextMsgOrInt.member;
     const guild = contextMsgOrInt.guild;
-    const guildId = guild.id;
 
     await msgNavegacao.edit({ embeds: [], content: `⏳ Carregando registros de **${targetUser.username}**...` }).catch(() => { });
 
@@ -239,15 +270,10 @@ module.exports = class aparencia extends Command {
       targetMember = await guild.members.fetch(targetUser.id).catch(() => null);
     } catch (_) {}
 
-    const targetUserDb = await this.client.database.userData.findOne({ uid: targetUser.id, uServer: guildId }).catch(() => null);
-
-    const identifiers = new Set([
-      normalizeText(targetUserDb?.jogador),
-      normalizeText(targetUser.username),
-      normalizeText(targetMember?.nickname),
-      normalizeText(targetMember?.displayName),
-      normalizeText(targetUser.id)
-    ].filter(Boolean));
+    const identifiers = await this.getUserIdentifiers(targetUser, targetMember);
+    const authorIdentifiers = targetUser.id === author.id
+      ? identifiers
+      : await this.getUserIdentifiers(author, member);
 
     let resAparencias, resVersos;
     try {
@@ -275,8 +301,7 @@ module.exports = class aparencia extends Command {
       if (!row) continue;
       const [aparencia, universo, personagem, jogador] = row;
       if (!aparencia) continue;
-      const jogNorm = normalizeText(jogador);
-      if (identifiers.has(jogNorm)) {
+      if (this.isPlayerOwner(jogador, identifiers)) {
         allUserAps.push({
           tipo: 'aparencia',
           aparencia,
@@ -296,8 +321,7 @@ module.exports = class aparencia extends Command {
       if (!row) continue;
       const [universo, uso, jogador] = row;
       if (!universo) continue;
-      const jogNorm = normalizeText(jogador);
-      if (identifiers.has(jogNorm)) {
+      if (this.isPlayerOwner(jogador, identifiers)) {
         allUserVersos.push({
           tipo: 'verso',
           universo,
@@ -404,16 +428,36 @@ module.exports = class aparencia extends Command {
           .setStyle(ButtonStyle.Secondary)
       );
 
-      // Propor Troca (se estiver vendo aparências e for de outro jogador)
+      // Controles de edição / exclusão (dono, admin ou dev) ou troca (outro jogador)
       const currentResult = list[index];
-      if (currentResult && currentMode === 'aparencia' && targetUser.id !== author.id) {
-        components.push(
-          new ButtonBuilder()
-            .setCustomId(`propor_troca_${currentResult.rowIndex}`)
-            .setEmoji('🔃')
-            .setLabel('Propor Troca')
-            .setStyle(ButtonStyle.Primary)
-        );
+      if (currentResult) {
+        const isOwner = targetUser.id === author.id || this.isPlayerOwner(currentResult.jogador, authorIdentifiers);
+        const isAdmin = Boolean(member?.permissions?.has(PermissionsBitField.Flags.Administrator));
+        const isDev = Boolean(this.client.owners && this.client.owners.includes(author.id));
+
+        if (isOwner || isAdmin || isDev) {
+          if (currentMode === 'aparencia') {
+            components.push(
+              new ButtonBuilder().setCustomId(`edit_appearance_${currentResult.rowIndex}`).setEmoji('✏️').setLabel('Editar').setStyle(ButtonStyle.Secondary),
+              new ButtonBuilder().setCustomId(`delete_appearance_${currentResult.rowIndex}`).setEmoji('🗑️').setLabel('Liberar').setStyle(ButtonStyle.Danger)
+            );
+          } else {
+            components.push(
+              new ButtonBuilder().setCustomId(`edit_verso_${currentResult.rowIndex}`).setEmoji('✏️').setLabel('Editar').setStyle(ButtonStyle.Secondary),
+              new ButtonBuilder().setCustomId(`delete_verso_${currentResult.rowIndex}`).setEmoji('🗑️').setLabel('Liberar').setStyle(ButtonStyle.Danger)
+            );
+          }
+        }
+
+        if (!isOwner && currentMode === 'aparencia') {
+          components.push(
+            new ButtonBuilder()
+              .setCustomId(`propor_troca_${currentResult.rowIndex}`)
+              .setEmoji('🔃')
+              .setLabel('Propor Troca')
+              .setStyle(ButtonStyle.Primary)
+          );
+        }
       }
 
       // Botão para limpar filtro se houver um ativo
@@ -558,6 +602,16 @@ module.exports = class aparencia extends Command {
             );
             return;
           }
+          if (
+            ii.customId.startsWith('edit_appearance_') ||
+            ii.customId.startsWith('delete_appearance_') ||
+            ii.customId.startsWith('edit_verso_') ||
+            ii.customId.startsWith('delete_verso_') ||
+            ii.customId.startsWith('confirm_delete_verso_') ||
+            ii.customId.startsWith('confirm_delete_ap_')
+          ) {
+            return;
+          }
           break;
       }
     });
@@ -572,7 +626,6 @@ module.exports = class aparencia extends Command {
   async processarHistoricoUsuario(targetUser, contextMsgOrInt, msgNavegacao, botLogChannel) {
     const author = contextMsgOrInt.author || contextMsgOrInt.user;
     const guild = contextMsgOrInt.guild;
-    const guildId = guild.id;
 
     await msgNavegacao.edit({ embeds: [], content: `⏳ Carregando histórico de registros de **${targetUser.username}**...` }).catch(() => { });
 
@@ -581,15 +634,7 @@ module.exports = class aparencia extends Command {
       targetMember = await guild.members.fetch(targetUser.id).catch(() => null);
     } catch (_) {}
 
-    const targetUserDb = await this.client.database.userData.findOne({ uid: targetUser.id, uServer: guildId }).catch(() => null);
-
-    const identifiers = new Set([
-      normalizeText(targetUserDb?.jogador),
-      normalizeText(targetUser.username),
-      normalizeText(targetMember?.nickname),
-      normalizeText(targetMember?.displayName),
-      normalizeText(targetUser.id)
-    ].filter(Boolean));
+    const identifiers = await this.getUserIdentifiers(targetUser, targetMember);
 
     let resAparencias, resVersos;
     try {
@@ -619,8 +664,7 @@ module.exports = class aparencia extends Command {
       if (!row) continue;
       const [aparencia, universo, personagem, jogador] = row;
       if (!aparencia) continue;
-      const jogNorm = normalizeText(jogador);
-      if (identifiers.has(jogNorm)) {
+      if (this.isPlayerOwner(jogador, identifiers)) {
         historicoItens.push({
           tipo: 'aparencia',
           aparencia,
@@ -638,8 +682,7 @@ module.exports = class aparencia extends Command {
       if (!row) continue;
       const [universo, uso, jogador] = row;
       if (!universo) continue;
-      const jogNorm = normalizeText(jogador);
-      if (identifiers.has(jogNorm)) {
+      if (this.isPlayerOwner(jogador, identifiers)) {
         historicoItens.push({
           tipo: 'verso',
           universo,
@@ -781,8 +824,9 @@ module.exports = class aparencia extends Command {
       );
     }
 
+    const authorIdentifiers = await this.getUserIdentifiers(author, member);
+
     const navRow = async (idx) => {
-      const userDb = await this.client.database.userData.findOne({ uid: author.id, uServer: guildId });
       const components = [
         new ButtonBuilder().setCustomId("reg_nova_ap").setEmoji("➕").setLabel("Aparência").setStyle(ButtonStyle.Success),
         new ButtonBuilder().setCustomId("reg_novo_verso").setEmoji("➕").setLabel("Verso").setStyle(ButtonStyle.Success),
@@ -792,19 +836,12 @@ module.exports = class aparencia extends Command {
       ];
 
       const currentResult = resultados[idx];
-      if (currentResult && userDb && member) {
-        const jogadorPlanilha = normalizeText(currentResult.jogador);
-        // Compara com múltiplos identificadores do usuário para cobrir registros antigos
-        // onde o nome pode ter sido diferente (apelido, nick no servidor, username, etc.)
-        const isOwner = (
-          jogadorPlanilha === normalizeText(userDb.jogador) ||
-          jogadorPlanilha === normalizeText(author.username) ||
-          jogadorPlanilha === normalizeText(member.nickname || '') ||
-          jogadorPlanilha === normalizeText(member.displayName || '')
-        );
-        const isAdmin = member.permissions.has(PermissionsBitField.Flags.Administrator);
+      if (currentResult) {
+        const isOwner = this.isPlayerOwner(currentResult.jogador, authorIdentifiers);
+        const isAdmin = Boolean(member?.permissions?.has(PermissionsBitField.Flags.Administrator));
+        const isDev = Boolean(this.client.owners && this.client.owners.includes(author.id));
 
-        if (isOwner || isAdmin) {
+        if (isOwner || isAdmin || isDev) {
           const rowIndex = currentResult.rowIndex;
           if (currentResult.tipo === 'aparencia') {
             components.push(
@@ -813,11 +850,12 @@ module.exports = class aparencia extends Command {
             );
           } else if (currentResult.tipo === 'verso') {
             components.push(
+              new ButtonBuilder().setCustomId(`edit_verso_${rowIndex}`).setEmoji('✏️').setStyle(ButtonStyle.Secondary),
               new ButtonBuilder().setCustomId(`delete_verso_${rowIndex}`).setEmoji('🗑️').setStyle(ButtonStyle.Danger)
             );
           }
-        } 
-        
+        }
+
         if (!isOwner && currentResult.tipo === 'aparencia') {
           const rowIndex = currentResult.rowIndex;
           components.push(
@@ -872,6 +910,7 @@ module.exports = class aparencia extends Command {
           if (
             ii.customId.startsWith('edit_appearance_') || 
             ii.customId.startsWith('delete_appearance_') ||
+            ii.customId.startsWith('edit_verso_') ||
             ii.customId.startsWith('delete_verso_') ||
             ii.customId.startsWith('confirm_delete_verso_')
           ) {

@@ -51,6 +51,8 @@ module.exports = class {
                     customId.startsWith('delete_appearance_') || 
                     customId.startsWith('confirm_delete_ap_') || 
                     customId.startsWith('modal_edit_appearance_') ||
+                    customId.startsWith('edit_verso_') ||
+                    customId.startsWith('modal_edit_verso_') ||
                     customId.startsWith('delete_verso_') ||
                     customId.startsWith('confirm_delete_verso_')
                 ) {
