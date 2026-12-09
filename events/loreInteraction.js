@@ -8,7 +8,9 @@ const {
     ButtonStyle,
     StringSelectMenuBuilder,
     AttachmentBuilder,
-    ComponentType
+    ComponentType,
+    LabelBuilder,
+    FileUploadBuilder
 } = require('discord.js');
 const fetch = require('node-fetch');
 const AdmZip = require('adm-zip');
@@ -326,7 +328,7 @@ async function resolveValidLoreImageUrl(imageUrl, client, loreDoc = null, chapId
 }
 
 /**
- * Constrói o modal de configuração/edição da Main Page da Lore.
+ * Constrói o modal de configuração/edição da Main Page da Lore com suporte a FileUpload nativo.
  */
 function buildMainPageConfigModal(loreState) {
     const modal = new ModalBuilder()
@@ -335,14 +337,12 @@ function buildMainPageConfigModal(loreState) {
 
     const titleInput = new TextInputBuilder()
         .setCustomId('lore_title')
-        .setLabel("Título da Lore")
         .setStyle(TextInputStyle.Short)
         .setValue((loreState?.title || 'Minha Lore').substring(0, 100))
         .setRequired(true);
 
     const chapterInput = new TextInputBuilder()
         .setCustomId('lore_chapter')
-        .setLabel("Nome/Número do Capítulo")
         .setStyle(TextInputStyle.Short)
         .setValue((loreState?.chapter || 'Capítulo 1').substring(0, 100))
         .setPlaceholder('Ex: "Capítulo 1", "Prólogo", etc.')
@@ -350,28 +350,81 @@ function buildMainPageConfigModal(loreState) {
 
     const synopsisInput = new TextInputBuilder()
         .setCustomId('lore_synopsis')
-        .setLabel("Descritor / Sinopse (Página Inicial)")
         .setStyle(TextInputStyle.Paragraph)
-        .setValue((loreState?.synopsis || '').substring(0, 4000))
         .setPlaceholder('Resumo ou apresentação para a mensagem eterna da lore no canal (Opcional)...')
+        .setRequired(false);
+    if (loreState?.synopsis) {
+        synopsisInput.setValue(loreState.synopsis.substring(0, 4000));
+    }
+
+    const coverFileUpload = new FileUploadBuilder()
+        .setCustomId('lore_cover_file_upload')
+        .setMaxValues(1)
         .setRequired(false);
 
     const coverInput = new TextInputBuilder()
         .setCustomId('lore_cover_image')
-        .setLabel("Imagem de Capa (URL ou deixe vazio)")
         .setStyle(TextInputStyle.Short)
-        .setValue((loreState?.coverImageUrl || '').substring(0, 500))
-        .setPlaceholder('Cole uma URL https://... ou deixe em branco para enviar a imagem no chat')
+        .setPlaceholder('https://exemplo.com/capa.png (ou deixe vazio p/ enviar no chat)')
         .setRequired(false);
+    if (loreState?.coverImageUrl) {
+        coverInput.setValue(loreState.coverImageUrl.substring(0, 500));
+    }
 
-    modal.addComponents(
-        new ActionRowBuilder().addComponents(titleInput),
-        new ActionRowBuilder().addComponents(chapterInput),
-        new ActionRowBuilder().addComponents(synopsisInput),
-        new ActionRowBuilder().addComponents(coverInput)
+    modal.addLabelComponents(
+        new LabelBuilder().setLabel('Título da Lore').setTextInputComponent(titleInput),
+        new LabelBuilder().setLabel('Nome/Número do Capítulo').setTextInputComponent(chapterInput),
+        new LabelBuilder().setLabel('Descritor / Sinopse (Página Inicial)').setTextInputComponent(synopsisInput),
+        new LabelBuilder()
+            .setLabel('Imagem de Capa (Anexo)')
+            .setDescription('Anexe a capa direto do dispositivo (PNG, JPG, GIF ou WEBP)')
+            .setFileUploadComponent(coverFileUpload),
+        new LabelBuilder()
+            .setLabel('Ou URL da Capa (Opcional)')
+            .setDescription('Cole uma URL https://... ou deixe vazio p/ enviar no chat')
+            .setTextInputComponent(coverInput)
     );
 
     return modal;
+}
+
+/**
+ * Extrai e faz backup de um arquivo de imagem enviado via FileUploadBuilder dentro de um Modal.
+ */
+async function extractUploadedImageFromModal(interaction, fieldId, client, backupLabel) {
+    let files = null;
+    try {
+        files = interaction.fields.getUploadedFiles(fieldId, false);
+    } catch (_) {
+        const field = interaction.fields?.fields?.get(fieldId);
+        files = field?.attachments || null;
+    }
+
+    const att = files && typeof files.first === 'function'
+        ? files.first()
+        : (Array.isArray(files) ? files[0] : null);
+
+    if (!att) return { hasFile: false, isValidImage: false, url: null };
+
+    const isImage = Boolean(
+        att.contentType?.startsWith('image/') ||
+        /\.(png|jpe?g|gif|webp)(\?.*)?$/i.test(att.url || att.name || '')
+    );
+    if (!isImage) return { hasFile: true, isValidImage: false, url: null };
+
+    let uploadedUrl = att.url;
+    const bacCha = await client.channels.fetch(process.env.BACKUP_CHANNEL_ID).catch(() => null);
+    if (bacCha) {
+        try {
+            const backupMsg = await bacCha.send({
+                content: backupLabel,
+                files: [att]
+            });
+            uploadedUrl = backupMsg.attachments.first()?.url || att.url;
+        } catch (_) { }
+    }
+
+    return { hasFile: true, isValidImage: true, url: uploadedUrl };
 }
 
 /**
@@ -809,32 +862,45 @@ async function handleLoreInteraction(interaction, client) {
 
                 const titleInput = new TextInputBuilder()
                     .setCustomId('lore_title_input')
-                    .setLabel("Título da Lore")
                     .setStyle(TextInputStyle.Short)
-                    .setValue(lore.title || '')
+                    .setValue((lore.title || '').substring(0, 100))
                     .setRequired(true);
 
                 const currentDesc = lore.synopsis || '';
                 const synopsisInput = new TextInputBuilder()
                     .setCustomId('lore_synopsis_input')
-                    .setLabel("Descritor / Sinopse (Mensagem Eterna)")
                     .setStyle(TextInputStyle.Paragraph)
                     .setPlaceholder('Escreva uma sinopse ou descrição de apresentação para a mensagem principal da lore...')
-                    .setValue(currentDesc.substring(0, 4000))
+                    .setRequired(false);
+                if (currentDesc) {
+                    synopsisInput.setValue(currentDesc.substring(0, 4000));
+                }
+
+                const coverFileUpload = new FileUploadBuilder()
+                    .setCustomId('lore_cover_file_upload')
+                    .setMaxValues(1)
                     .setRequired(false);
 
                 const coverImageInput = new TextInputBuilder()
                     .setCustomId('lore_cover_image_input')
-                    .setLabel("Imagem de Capa (URL ou deixe vazio)")
                     .setStyle(TextInputStyle.Short)
-                    .setPlaceholder('Cole URL https://..., deixe em branco p/ enviar no chat ou digite "remover"')
-                    .setValue(lore.coverImageUrl || '')
+                    .setPlaceholder('https://..., vazio p/ enviar no chat ou digite "remover"')
                     .setRequired(false);
+                if (lore.coverImageUrl) {
+                    coverImageInput.setValue(lore.coverImageUrl.substring(0, 500));
+                }
 
-                modal.addComponents(
-                    new ActionRowBuilder().addComponents(titleInput),
-                    new ActionRowBuilder().addComponents(synopsisInput),
-                    new ActionRowBuilder().addComponents(coverImageInput)
+                modal.addLabelComponents(
+                    new LabelBuilder().setLabel('Título da Lore').setTextInputComponent(titleInput),
+                    new LabelBuilder().setLabel('Descritor / Sinopse (Mensagem Eterna)').setTextInputComponent(synopsisInput),
+                    new LabelBuilder()
+                        .setLabel('Nova Imagem de Capa (Anexo)')
+                        .setDescription('Anexe uma nova capa direto do dispositivo (opcional)')
+                        .setFileUploadComponent(coverFileUpload),
+                    new LabelBuilder()
+                        .setLabel('Ou URL da Capa / Remover')
+                        .setDescription("Cole URL, deixe vazio p/ enviar no chat ou digite 'remover'")
+                        .setTextInputComponent(coverImageInput)
                 );
                 await interaction.showModal(modal);
             } else if (manageAction === 'delete-lore') {
@@ -1058,14 +1124,31 @@ async function handleLoreInteraction(interaction, client) {
                 }
                 case 'add-image': {
                     if (interaction.user.id === lore.createdBy) {
-                        const imageModal = new ModalBuilder().setCustomId(`add_image_modal_${messageId}_${chapterIndex}_${pageIndex}`).setTitle('Adicionar Imagem à Página');
+                        const imageModal = new ModalBuilder()
+                            .setCustomId(`add_image_modal_${messageId}_${chapterIndex}_${pageIndex}`)
+                            .setTitle('Adicionar Imagem à Página');
+
+                        const imageFileUpload = new FileUploadBuilder()
+                            .setCustomId('image_file_upload')
+                            .setMaxValues(1)
+                            .setRequired(false);
+
                         const imageUrlInput = new TextInputBuilder()
                             .setCustomId('image_url_input')
-                            .setLabel("URL da Imagem (ou deixe vazio)")
                             .setStyle(TextInputStyle.Short)
-                            .setPlaceholder('Cole uma URL https://... ou deixe em branco para enviar a imagem no chat')
+                            .setPlaceholder('https://exemplo.com/imagem.png (ou deixe vazio p/ enviar no chat)')
                             .setRequired(false);
-                        imageModal.addComponents(new ActionRowBuilder().addComponents(imageUrlInput));
+
+                        imageModal.addLabelComponents(
+                            new LabelBuilder()
+                                .setLabel('Enviar Imagem (Anexo)')
+                                .setDescription('Anexe a imagem direto do dispositivo (PNG, JPG, GIF ou WEBP)')
+                                .setFileUploadComponent(imageFileUpload),
+                            new LabelBuilder()
+                                .setLabel('Ou URL da Imagem (Opcional)')
+                                .setDescription('Cole https://... ou deixe ambos vazios p/ enviar no chat')
+                                .setTextInputComponent(imageUrlInput)
+                        );
                         return interaction.showModal(imageModal);
                     }
                     break;
@@ -1707,6 +1790,24 @@ async function handleLoreInteraction(interaction, client) {
             if (!lore || interaction.user.id !== lore.createdBy) return interaction.editReply({ content: '❌ Você não tem permissão ou a lore não foi encontrada.' });
             if (!lore.chapters[chapterIndex]?.pages[pageIndex]) return interaction.editReply({ content: '❌ Página não encontrada na lore.' });
 
+            // Prioridade 1: Arquivo anexado diretamente no modal via FileUploadBuilder
+            const modalFile = await extractUploadedImageFromModal(
+                interaction,
+                'image_file_upload',
+                client,
+                `🖼️ Imagem de página adicionada • Lore: **${lore.title}**`
+            );
+            if (modalFile.hasFile) {
+                if (!modalFile.isValidImage) {
+                    return interaction.editReply({ content: '❌ O arquivo anexado não é uma imagem válida. Envie um arquivo PNG, JPG, GIF ou WEBP.' });
+                }
+                lore.chapters[chapterIndex].pages[pageIndex].imageUrl = modalFile.url;
+                lore.markModified('chapters');
+                await lore.save();
+                return interaction.editReply({ content: '✅ Imagem anexada e salva em backup com sucesso! Navegue novamente pela página para visualizá-la.' });
+            }
+
+            // Prioridade 2: Deixado em branco -> coleta no chat
             if (imageUrl === '' || ['anexar', 'upload', 'arquivo', 'foto'].includes(imageUrl.toLowerCase())) {
                 await collectImageFromChat({
                     interaction,
@@ -1737,7 +1838,7 @@ async function handleLoreInteraction(interaction, client) {
             }
 
             if (!imageUrl.startsWith('http')) {
-                return interaction.editReply({ content: '❌ URL inválida. Cole uma URL começando com `http://` ou `https://`, ou deixe o campo em branco para enviar a imagem diretamente no chat.' });
+                return interaction.editReply({ content: '❌ URL inválida. Anexe a imagem no campo de upload, cole uma URL `http(s)://...` ou deixe ambos vazios para enviar no chat.' });
             }
 
             let finalPageImageUrl = imageUrl;
@@ -1789,7 +1890,20 @@ async function handleLoreInteraction(interaction, client) {
             let finalCoverUrl = lore.coverImageUrl || null;
             let waitingUpload = false;
 
-            if (newCoverInput === '' || ['anexar', 'upload', 'arquivo', 'foto'].includes(newCoverInput.toLowerCase())) {
+            // Prioridade 1: Arquivo anexado diretamente no modal via FileUploadBuilder
+            const modalCoverFile = await extractUploadedImageFromModal(
+                interaction,
+                'lore_cover_file_upload',
+                client,
+                `🖼️ Capa da Lore **${newTitle}**`
+            );
+
+            if (modalCoverFile.hasFile) {
+                if (!modalCoverFile.isValidImage) {
+                    return interaction.editReply({ content: '❌ O arquivo anexado para a capa não é uma imagem válida (use PNG, JPG, GIF ou WEBP).' });
+                }
+                finalCoverUrl = modalCoverFile.url;
+            } else if (newCoverInput === '' || ['anexar', 'upload', 'arquivo', 'foto'].includes(newCoverInput.toLowerCase())) {
                 waitingUpload = true;
             } else if (['remover', 'nenhuma', 'limpar'].includes(newCoverInput.toLowerCase())) {
                 finalCoverUrl = null;
@@ -1877,6 +1991,8 @@ async function handleLoreInteraction(interaction, client) {
 
         if (interaction.customId === 'lore_modal_mainpage' || interaction.customId === 'lore_modal_config') {
             try {
+                await interaction.deferReply({ flags: 64 });
+
                 const title = interaction.fields.getTextInputValue('lore_title')?.trim() || 'Minha Lore';
                 const chapter = interaction.fields.getTextInputValue('lore_chapter')?.trim() || 'Capítulo 1';
                 let synopsis = '';
@@ -1890,15 +2006,31 @@ async function handleLoreInteraction(interaction, client) {
 
                 const loreState = client.fichaStates.get(interaction.user.id);
                 if (!loreState || !loreState.pages) {
-                    return interaction.reply({
+                    return interaction.editReply({
                         content: '❌ Não foi possível encontrar a sessão da sua lore. Por favor, inicie novamente com `/lore`.',
-                        flags: 64,
                     });
                 }
 
                 loreState.title = title;
                 loreState.chapter = chapter;
                 loreState.synopsis = synopsis;
+
+                // Prioridade 1: Capa anexada diretamente no modal via FileUploadBuilder
+                const modalCoverFile = await extractUploadedImageFromModal(
+                    interaction,
+                    'lore_cover_file_upload',
+                    client,
+                    `🖼️ Capa da Lore **${title}**`
+                );
+
+                if (modalCoverFile.hasFile) {
+                    if (!modalCoverFile.isValidImage) {
+                        return interaction.editReply({ content: '❌ O arquivo anexado para a capa não é uma imagem válida (use PNG, JPG, GIF ou WEBP). Clique novamente para configurar.' });
+                    }
+                    loreState.coverImageUrl = modalCoverFile.url;
+                    await showMainPagePreview(interaction, client, loreState);
+                    return;
+                }
 
                 if (['remover', 'nenhuma', 'limpar'].includes(coverImageInput.toLowerCase())) {
                     loreState.coverImageUrl = null;
@@ -1933,7 +2065,9 @@ async function handleLoreInteraction(interaction, client) {
                 await showMainPagePreview(interaction, client, loreState);
             } catch (err) {
                 console.error('[LORE-MODAL] Erro ao processar modal da Main Page:', err);
-                if (!interaction.replied && !interaction.deferred) {
+                if (interaction.replied || interaction.deferred) {
+                    await interaction.editReply({ content: '❌ Erro ao processar os dados da Main Page.' }).catch(() => { });
+                } else {
                     await interaction.reply({ content: '❌ Erro ao processar os dados da Main Page.', flags: 64 }).catch(() => { });
                 }
             }
@@ -2049,5 +2183,6 @@ module.exports = {
     getChapterReleaseDate,
     syncPreExistingLores,
     buildPublicLoreMainPageButtons,
+    buildMainPageConfigModal,
     generateLorePdfAttachments
 };

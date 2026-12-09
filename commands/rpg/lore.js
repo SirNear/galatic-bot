@@ -681,18 +681,8 @@ module.exports = class lore extends Command {
             coverImageUrl: null
           });
 
-          const modal = new ModalBuilder().setCustomId('lore_modal_mainpage').setTitle('Configuração da Main Page');
-          const titleInput = new TextInputBuilder().setCustomId('lore_title').setLabel("Título da Lore").setStyle(TextInputStyle.Short).setValue("Lore de Teste Dev").setRequired(true);
-          const chapterInput = new TextInputBuilder().setCustomId('lore_chapter').setLabel("Nome/Número do Capítulo").setStyle(TextInputStyle.Short).setValue("Capítulo 1").setRequired(true);
-          const synopsisInput = new TextInputBuilder().setCustomId('lore_synopsis').setLabel("Descritor / Sinopse (Página Inicial)").setStyle(TextInputStyle.Paragraph).setPlaceholder("Escreva um resumo ou apresentação para a mensagem eterna da lore...").setRequired(false);
-          const coverInput = new TextInputBuilder().setCustomId('lore_cover_image').setLabel("Imagem de Capa (URL ou deixe vazio)").setStyle(TextInputStyle.Short).setPlaceholder("Cole uma URL https://... ou deixe em branco para enviar a imagem no chat").setRequired(false);
-
-          modal.addComponents(
-            new ActionRowBuilder().addComponents(titleInput),
-            new ActionRowBuilder().addComponents(chapterInput),
-            new ActionRowBuilder().addComponents(synopsisInput),
-            new ActionRowBuilder().addComponents(coverInput)
-          );
+          const { buildMainPageConfigModal } = require('../../events/loreInteraction.js');
+          const modal = buildMainPageConfigModal(this.client.fichaStates.get(interaction.user.id));
 
           await i.showModal(modal);
           allComponentsCollector.stop();
@@ -898,45 +888,8 @@ module.exports = class lore extends Command {
                     coverImageUrl: null
                   });
 
-                  const modal = new ModalBuilder()
-                    .setCustomId('lore_modal_mainpage')
-                    .setTitle('Configuração da Main Page');
-
-                  const titleInput = new TextInputBuilder()
-                    .setCustomId('lore_title')
-                    .setLabel("Título da Lore")
-                    .setStyle(TextInputStyle.Short)
-                    .setValue("Minha Lore")
-                    .setRequired(true);
-
-                  const chapterInput = new TextInputBuilder()
-                    .setCustomId('lore_chapter')
-                    .setLabel("Nome/Número do Capítulo")
-                    .setStyle(TextInputStyle.Short)
-                    .setValue("Capítulo 1")
-                    .setPlaceholder('Ex: "Capítulo 1", "Prólogo", etc.')
-                    .setRequired(true);
-
-                  const synopsisInput = new TextInputBuilder()
-                    .setCustomId('lore_synopsis')
-                    .setLabel("Descritor / Sinopse (Página Inicial)")
-                    .setStyle(TextInputStyle.Paragraph)
-                    .setPlaceholder('Resumo ou apresentação para a mensagem eterna da lore (Opcional)')
-                    .setRequired(false);
-
-                  const coverInput = new TextInputBuilder()
-                    .setCustomId('lore_cover_image')
-                    .setLabel("Imagem de Capa (URL ou deixe vazio)")
-                    .setStyle(TextInputStyle.Short)
-                    .setPlaceholder('Cole uma URL https://... ou deixe em branco para enviar a imagem no chat')
-                    .setRequired(false);
-
-                  modal.addComponents(
-                    new ActionRowBuilder().addComponents(titleInput),
-                    new ActionRowBuilder().addComponents(chapterInput),
-                    new ActionRowBuilder().addComponents(synopsisInput),
-                    new ActionRowBuilder().addComponents(coverInput)
-                  );
+                  const { buildMainPageConfigModal } = require('../../events/loreInteraction.js');
+                  const modal = buildMainPageConfigModal(this.client.fichaStates.get(interaction.user.id));
 
                   await i.showModal(modal);
                   allComponentsCollector.stop();
